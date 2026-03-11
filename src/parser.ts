@@ -1,13 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import {
-  ALIAS_PREFIX,
-  FRAMEWORK_DEPS,
-  IMPLICIT_DEPS,
-  INTERNAL_SKIP_IMPORTS,
-  REGISTRY_PREFIX,
-} from './constants.js';
+import { ALIAS_PREFIX, FRAMEWORK_DEPS, IMPLICIT_DEPS, INTERNAL_SKIP_IMPORTS } from './constants.js';
 import type { AnalyzedDependencies, ParsedImport } from './types.js';
 
 /**
@@ -178,10 +172,12 @@ function getNpmPackageName(specifier: string): string {
 export function analyzeDependencies(
   filePaths: string[],
   projectRoot: string,
-  ownName: string
+  ownName: string,
+  registryName: string
 ): AnalyzedDependencies {
   const deps = new Set<string>();
   const registryDeps = new Set<string>();
+  const prefix = `@${registryName}/`;
 
   for (const filePath of filePaths) {
     const fullPath = join(projectRoot, filePath);
@@ -196,9 +192,9 @@ export function analyzeDependencies(
 
     for (const imp of imports) {
       if (imp.isInternal) {
-        const registryName = resolveInternalImport(imp.specifier, projectRoot);
-        if (registryName && registryName !== ownName) {
-          registryDeps.add(`${REGISTRY_PREFIX}${registryName}`);
+        const itemShortName = resolveInternalImport(imp.specifier, projectRoot);
+        if (itemShortName && itemShortName !== ownName) {
+          registryDeps.add(`${prefix}${itemShortName}`);
         }
       } else if (imp.specifier.startsWith('.')) {
         // Handle relative imports by resolving them to alias paths
@@ -211,9 +207,9 @@ export function analyzeDependencies(
           aliasPath = ALIAS_PREFIX + resolvedPath.slice('src/'.length);
         }
 
-        const registryName = resolveInternalImport(aliasPath, projectRoot);
-        if (registryName && registryName !== ownName) {
-          registryDeps.add(`${REGISTRY_PREFIX}${registryName}`);
+        const itemShortName = resolveInternalImport(aliasPath, projectRoot);
+        if (itemShortName && itemShortName !== ownName) {
+          registryDeps.add(`${prefix}${itemShortName}`);
         }
       } else {
         const pkgName = getNpmPackageName(imp.specifier);
@@ -225,9 +221,9 @@ export function analyzeDependencies(
   }
 
   // Handle implicit registry dependencies based on NPM usage
-  // e.g., uses @tanstack/react-table -> depends on @sentri-ui/tanstack-table (the types)
+  // e.g., uses @tanstack/react-table -> depends on @registry-name/tanstack-table (the types)
   if (deps.has('@tanstack/react-table') && ownName !== 'tanstack-table') {
-    registryDeps.add(`${REGISTRY_PREFIX}tanstack-table`);
+    registryDeps.add(`${prefix}tanstack-table`);
   }
 
   return {

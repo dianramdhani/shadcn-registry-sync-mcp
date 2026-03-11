@@ -1,3 +1,6 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { REGISTRY_HOMEPAGE, REGISTRY_NAME, REGISTRY_SCHEMA } from './constants.js';
 import { generateSmartDescription } from './describer.js';
 import { analyzeDependencies } from './parser.js';
@@ -100,7 +103,11 @@ function buildRegistryFiles(item: ScannedItem, registryType: RegistryType): Regi
 /**
  * Build a single registry item from a scanned item.
  */
-function buildRegistryItem(item: ScannedItem, projectRoot: string): RegistryItem {
+function buildRegistryItem(
+  item: ScannedItem,
+  projectRoot: string,
+  registryName: string
+): RegistryItem {
   const registryType = kindToRegistryType(item.kind);
   const title = generateTitle(item.name, item.kind);
   const description = generateSmartDescription(item, projectRoot);
@@ -110,7 +117,8 @@ function buildRegistryItem(item: ScannedItem, projectRoot: string): RegistryItem
   const { dependencies, registryDependencies } = analyzeDependencies(
     item.files,
     projectRoot,
-    item.name
+    item.name,
+    registryName
   );
 
   const registryItem: RegistryItem = {
@@ -158,12 +166,30 @@ function sortItems(items: RegistryItem[]): RegistryItem[] {
  */
 
 export function buildRegistry(scannedItems: ScannedItem[], projectRoot: string): Registry {
-  const items = scannedItems.map((item) => buildRegistryItem(item, projectRoot));
+  let name = REGISTRY_NAME;
+  let homepage = REGISTRY_HOMEPAGE;
+
+  // Preserve existing metadata if registry.json exists
+  const existingPath = join(projectRoot, 'registry.json');
+  if (existsSync(existingPath)) {
+    try {
+      const content = readFileSync(existingPath, 'utf-8');
+      const existing = JSON.parse(content) as Partial<Registry>;
+      if (existing.name) name = existing.name;
+      if (existing.homepage) homepage = existing.homepage;
+    } catch (err) {
+      console.error(
+        `[builder] Warning: Could not parse existing registry.json: ${err instanceof Error ? err.message : String(err)}`
+      );
+    }
+  }
+
+  const items = scannedItems.map((item) => buildRegistryItem(item, projectRoot, name));
 
   return {
     $schema: REGISTRY_SCHEMA,
-    name: REGISTRY_NAME,
-    homepage: REGISTRY_HOMEPAGE,
+    name,
+    homepage,
     items: sortItems(items),
   };
 }
